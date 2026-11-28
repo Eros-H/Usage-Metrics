@@ -1,4 +1,4 @@
-import type { PaseoApi } from "@getpaseo/client";
+import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { SessionMetricsResponse } from "../shared/contracts.ts";
 import { AntigravitySessionReader } from "./antigravity-session.ts";
 import { CodexSessionReader } from "./codex-session.ts";
@@ -15,7 +15,7 @@ export class SessionMetricsCollector {
     this.codex = new CodexSessionReader(options?.codexHome);
   }
 
-  async readAgent(agentId: string, paseo: PaseoApi): Promise<SessionMetricsResponse> {
+  async readAgent(agentId: string, paseo: PluginHandlerContext["paseo"]): Promise<SessionMetricsResponse> {
     const ref = paseo.agents.ref(agentId);
     const now = Date.now();
     const shouldRefresh =

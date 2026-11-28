@@ -1,9 +1,16 @@
-import type { PaseoAgent } from "@getpaseo/client";
 import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
 import { UsageMetricsPopover } from "./client/pill-content";
 import { createMetricsPillIcon } from "./client/pill-controller";
 
 const SUPPORTED_PROVIDERS = new Set(["antigravity", "codex"]);
+
+interface CatalogAgentLike {
+  id: string;
+  workspaceId?: string | null;
+  provider: string;
+  status: string;
+  archivedAt?: string | null;
+}
 
 export default function contribute(client: PluginClientContext) {
   let disposed = false;
@@ -15,7 +22,7 @@ export default function contribute(client: PluginClientContext) {
     pills.delete(agentId);
   };
 
-  const syncAgent = (agent: PaseoAgent) => {
+  const syncAgent = (agent: CatalogAgentLike) => {
     if (disposed) return;
     if (
       !agent.workspaceId ||
