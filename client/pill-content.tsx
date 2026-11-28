@@ -289,7 +289,7 @@ function AgentUsageMetricsPopover(
     data && (data.status === "available" || data.status === "empty") ? (data.quota ?? null) : null;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface1 }]}>
+    <View style={styles.container}>
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Text style={[styles.title, { color: colors.foreground }]}>{providerTitle}</Text>
@@ -487,8 +487,8 @@ function AgentUsageMetricsPopover(
 
 const styles = StyleSheet.create({
   container: {
-    width: 320,
-    padding: 14,
+    width: 300,
+    padding: 0,
     gap: 10,
   },
   header: {
