@@ -11,7 +11,6 @@ export default function contribute(server: PluginServerContext) {
     id: "antigravity",
     label: "Antigravity",
     icon: "icon.svg",
-    provider: "antigravity",
     providers: ["antigravity"],
     input: AgyQuotaInputSchema,
     discover: (scope) => quotaSource.discover(scope),
