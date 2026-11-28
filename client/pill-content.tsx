@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useAgent, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import {
   readSessionMetricsRpc,
   type ProviderQuota,
@@ -124,15 +124,22 @@ function toneToColor(
 
 function ProviderQuotaSection({
   quota,
+  hasBelow,
   colors,
 }: {
   quota: ProviderQuota;
+  hasBelow: boolean;
   colors: PluginButtonContentProps["theme"]["colors"];
 }) {
   return (
-    <View style={[styles.section, styles.lastSection, { borderTopColor: colors.border, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth }]}>
+    <View
+      style={[
+        styles.section,
+        hasBelow ? { borderBottomColor: colors.border } : styles.lastSection,
+      ]}
+    >
       <View style={styles.quotaHeader}>
-        <Text style={[styles.title, { color: colors.foreground }]}>{quota.sourceLabel}</Text>
+        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Plan usage</Text>
         {quota.planLabel ? (
           <View style={[styles.badge, { backgroundColor: colors.surface2 }]}>
             <Text style={[styles.badgeText, { color: colors.foregroundMuted }]} numberOfLines={1}>
@@ -282,10 +289,7 @@ function AgentUsageMetricsPopover(
     data && (data.status === "available" || data.status === "empty") ? (data.quota ?? null) : null;
 
   return (
-    <ScrollView
-      style={[styles.scroll, { backgroundColor: colors.surface1 }]}
-      contentContainerStyle={styles.container}
-    >
+    <View style={[styles.container, { backgroundColor: colors.surface1 }]}>
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Text style={[styles.title, { color: colors.foreground }]}>{providerTitle}</Text>
@@ -316,11 +320,13 @@ function AgentUsageMetricsPopover(
         </Text>
       ) : data.status === "empty" ? (
         <View style={styles.sections}>
+          {quota ? <ProviderQuotaSection quota={quota} hasBelow={true} colors={colors} /> : null}
           <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>{data.reason}</Text>
-          {quota ? <ProviderQuotaSection quota={quota} colors={colors} /> : null}
         </View>
       ) : (
         <View style={styles.sections}>
+          {quota ? <ProviderQuotaSection quota={quota} hasBelow={true} colors={colors} /> : null}
+
           {data.context ? (
             <View style={[styles.section, { borderBottomColor: colors.border }]}>
               <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Context window</Text>
@@ -473,20 +479,15 @@ function AgentUsageMetricsPopover(
               ) : null}
             </View>
           ) : null}
-
-          {quota ? <ProviderQuotaSection quota={quota} colors={colors} /> : null}
         </View>
       )}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    width: 315,
-    maxHeight: 540,
-  },
   container: {
+    width: 320,
     padding: 14,
     gap: 10,
   },
