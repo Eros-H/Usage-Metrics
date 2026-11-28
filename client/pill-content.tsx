@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useAgent, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
-import { readSessionMetricsRpc, type SessionMetricsResponse } from "../shared/contracts";
+import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import {
+  readSessionMetricsRpc,
+  type ProviderQuota,
+  type QuotaTone,
+  type SessionMetricsResponse,
+} from "../shared/contracts";
 import {
   CACHE_HIT_OK_PERCENT,
+  formatBalance,
   formatContextTokens,
   formatCostUsd,
   formatDuration,
   formatRate,
+  formatResetCountdown,
   formatTokenPair,
   formatTokens,
 } from "../shared/format";
@@ -38,6 +45,115 @@ function MetricRow({
   );
 }
 
+function toneToColor(
+  tone: QuotaTone | undefined,
+  usedPct: number | null,
+  colors: PluginButtonContentProps["theme"]["colors"],
+): string {
+  if (tone === "danger") return colors.statusDanger;
+  if (tone === "warning") return colors.statusWarning;
+  if (tone === "ok") return colors.statusSuccess;
+  if (usedPct !== null) {
+    if (usedPct >= 90) return colors.statusDanger;
+    if (usedPct >= 70) return colors.statusWarning;
+    return colors.statusSuccess;
+  }
+  return colors.accent;
+}
+
+function ProviderQuotaSection({
+  quota,
+  colors,
+}: {
+  quota: ProviderQuota;
+  colors: PluginButtonContentProps["theme"]["colors"];
+}) {
+  return (
+    <View style={[styles.section, styles.lastSection, { borderTopColor: colors.border, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth }]}>
+      <View style={styles.quotaHeader}>
+        <Text style={[styles.title, { color: colors.foreground }]}>{quota.sourceLabel}</Text>
+        {quota.planLabel ? (
+          <View style={[styles.badge, { backgroundColor: colors.surface2 }]}>
+            <Text style={[styles.badgeText, { color: colors.foregroundMuted }]} numberOfLines={1}>
+              {quota.planLabel}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
+      {quota.status !== "available" ? (
+        <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>
+          {quota.error ?? "Quota unavailable."}
+        </Text>
+      ) : (
+        <View style={styles.quotaBody}>
+          {quota.windows.map((win) => {
+            const pct = win.usedPct !== null ? Math.round(win.usedPct) : null;
+            const resetText = formatResetCountdown(win.resetsAt);
+            const barColor = toneToColor(win.tone, win.usedPct, colors);
+            return (
+              <View key={win.id} style={styles.quotaWindow}>
+                <View style={styles.row}>
+                  <Text style={[styles.quotaLabel, { color: colors.foreground }]} numberOfLines={1}>
+                    {win.label}
+                  </Text>
+                  <Text style={[styles.rowValue, { color: colors.foreground }]} numberOfLines={1}>
+                    {pct !== null ? `${pct}% used` : "—"}
+                  </Text>
+                </View>
+                <View style={[styles.barTrack, { backgroundColor: colors.surface2 }]}>
+                  {pct !== null && pct > 0 ? (
+                    <View
+                      style={[
+                        styles.barFill,
+                        {
+                          width: `${Math.min(100, Math.max(2, pct))}%`,
+                          backgroundColor: barColor,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </View>
+                {resetText ? (
+                  <Text style={[styles.resetText, { color: colors.foregroundMuted }]} numberOfLines={1}>
+                    {resetText}
+                  </Text>
+                ) : null}
+              </View>
+            );
+          })}
+
+          {quota.balances.map((bal) => (
+            <MetricRow
+              key={bal.id}
+              label={bal.label}
+              value={formatBalance(bal)}
+              mutedColor={colors.foreground}
+              textColor={colors.foreground}
+            />
+          ))}
+
+          {quota.details.map((detail) => (
+            <MetricRow
+              key={detail.id}
+              label={detail.label}
+              value={detail.value}
+              mutedColor={colors.foregroundMuted}
+              textColor={colors.foreground}
+            />
+          ))}
+
+          {quota.accountLabel ? (
+            <Text style={[styles.accountText, { color: colors.foregroundMuted }]} numberOfLines={1}>
+              {quota.accountLabel}
+            </Text>
+          ) : null}
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function UsageMetricsPopover(props: PluginButtonContentProps) {
   if (props.context !== "agent") return null;
   return <AgentUsageMetricsPopover {...props} agentId={props.agentId} />;
@@ -55,11 +171,10 @@ function AgentUsageMetricsPopover(
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!agentId) return;
     setLoading(true);
     setError(null);
     try {
-      const next = await readMetrics({ agentId });
+      const next = await readMetrics({ agentId, includeQuota: true });
       setData(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -102,8 +217,14 @@ function AgentUsageMetricsPopover(
     return colors.statusSuccess;
   };
 
+  const quota =
+    data && (data.status === "available" || data.status === "empty") ? (data.quota ?? null) : null;
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface1 }]}>
+    <ScrollView
+      style={[styles.scroll, { backgroundColor: colors.surface1 }]}
+      contentContainerStyle={styles.container}
+    >
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Text style={[styles.title, { color: colors.foreground }]}>{providerTitle}</Text>
@@ -133,7 +254,10 @@ function AgentUsageMetricsPopover(
           Detailed local metrics are available for Antigravity, Codex, and Claude sessions.
         </Text>
       ) : data.status === "empty" ? (
-        <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>{data.reason}</Text>
+        <View style={styles.sections}>
+          <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>{data.reason}</Text>
+          {quota ? <ProviderQuotaSection quota={quota} colors={colors} /> : null}
+        </View>
       ) : (
         <View style={styles.sections}>
           {data.context ? (
@@ -291,15 +415,20 @@ function AgentUsageMetricsPopover(
               ) : null}
             </View>
           ) : null}
+
+          {quota ? <ProviderQuotaSection quota={quota} colors={colors} /> : null}
         </View>
       )}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    width: 315,
+    maxHeight: 540,
+  },
   container: {
-    width: 310,
     padding: 14,
     gap: 10,
   },
@@ -314,6 +443,30 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     flexShrink: 1,
+  },
+  quotaHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 4,
+  },
+  quotaBody: {
+    gap: 8,
+  },
+  quotaWindow: {
+    gap: 3,
+  },
+  quotaLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  resetText: {
+    fontSize: 11,
+  },
+  accountText: {
+    fontSize: 11,
+    marginTop: 2,
   },
   title: {
     fontSize: 14,
@@ -366,7 +519,7 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     overflow: "hidden",
-    marginTop: 3,
+    marginTop: 2,
   },
   barFill: {
     height: 4,

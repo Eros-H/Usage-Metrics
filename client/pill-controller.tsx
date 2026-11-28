@@ -40,7 +40,7 @@ export function createMetricsPillIcon(
       let cancelled = false;
       const update = async () => {
         try {
-          const next = await readMetrics({ agentId });
+          const next = await readMetrics({ agentId, includeQuota: false });
           if (cancelled) return;
           const label = formatPillLabel(next);
           if (label !== lastLabelRef.current) {

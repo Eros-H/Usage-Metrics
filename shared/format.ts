@@ -75,3 +75,79 @@ export function formatCostUsd(usd: number | null | undefined): string | null {
   if (usd < 0.0005) return "<$0.001";
   return usd < 0.9995 ? `$${usd.toFixed(3)}` : `$${usd.toFixed(2)}`;
 }
+
+export function formatResetCountdown(resetsAt: string | null | undefined, nowMs = Date.now()): string | null {
+  if (!resetsAt) return null;
+  const targetMs = Date.parse(resetsAt);
+  if (!Number.isFinite(targetMs) || targetMs <= 0) return null;
+
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) return "resets soon";
+
+  const totalMinutes = Math.max(1, Math.round(diffMs / 60_000));
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+
+  let relative: string;
+  if (days >= 1) {
+    relative = hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  } else if (hours >= 1) {
+    relative = minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  } else {
+    relative = `${minutes}m`;
+  }
+
+  const target = new Date(targetMs);
+  const clock =
+    days >= 1
+      ? target.toLocaleString(undefined, {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : target.toLocaleString(undefined, {
+          weekday: "short",
+          hour: "numeric",
+          minute: "2-digit",
+        });
+
+  return `resets in ${relative} · ${clock}`;
+}
+
+export function formatBalance(balance: {
+  used?: number | null;
+  remaining?: number | null;
+  limit?: number | null;
+  unit: string;
+}): string {
+  const formatNum = (n: number) => {
+    const decimals = Math.abs(n) < 100 && !Number.isInteger(n) ? 2 : Number.isInteger(n) ? 0 : 1;
+    return n.toLocaleString(undefined, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  };
+
+  if (balance.unit === "usd") {
+    if (typeof balance.remaining === "number" && Number.isFinite(balance.remaining)) {
+      return `$${balance.remaining.toFixed(2)} left`;
+    }
+    if (typeof balance.used === "number" && Number.isFinite(balance.used)) {
+      return `$${balance.used.toFixed(2)} used`;
+    }
+  }
+
+  if (typeof balance.remaining === "number" && Number.isFinite(balance.remaining)) {
+    return `${formatNum(balance.remaining)} left`;
+  }
+  if (typeof balance.used === "number" && Number.isFinite(balance.used)) {
+    if (typeof balance.limit === "number" && Number.isFinite(balance.limit)) {
+      return `${formatNum(balance.used)} / ${formatNum(balance.limit)}`;
+    }
+    return `${formatNum(balance.used)} used`;
+  }
+  return "—";
+}

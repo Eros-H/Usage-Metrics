@@ -17,8 +17,8 @@ export default function contribute(server: PluginServerContext) {
     fetch: (input) => quotaSource.fetch(input),
   });
 
-  server.handle(readSessionMetricsRpc, ({ agentId }, { paseo }) =>
-    collector.readAgent(agentId, paseo),
+  server.handle(readSessionMetricsRpc, ({ agentId, includeQuota }, { paseo }) =>
+    collector.readAgent(agentId, paseo, { includeQuota }),
   );
 
   return () => {

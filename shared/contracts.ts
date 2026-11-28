@@ -11,6 +11,10 @@ export const SupportedProviderSchema = z.enum([
 
 export type SupportedProvider = z.infer<typeof SupportedProviderSchema>;
 
+export const QuotaToneSchema = z.enum(["default", "ok", "warning", "danger"]);
+
+export type QuotaTone = z.infer<typeof QuotaToneSchema>;
+
 export const AgyQuotaInputSchema = z.object({
   kind: z.literal("agy-cli"),
   binary: z.string().min(1),
@@ -61,6 +65,51 @@ export const TimingSummarySchema = z.object({
 
 export type TimingSummary = z.infer<typeof TimingSummarySchema>;
 
+export const ProviderQuotaWindowSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  usedPct: z.number().min(0).max(100).nullable(),
+  resetsAt: z.string().nullable(),
+  tone: QuotaToneSchema.optional(),
+});
+
+export type ProviderQuotaWindow = z.infer<typeof ProviderQuotaWindowSchema>;
+
+export const ProviderQuotaBalanceSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  used: z.number().nullable().optional(),
+  remaining: z.number().nullable().optional(),
+  limit: z.number().nullable().optional(),
+  unit: z.string(),
+  tone: QuotaToneSchema.optional(),
+});
+
+export type ProviderQuotaBalance = z.infer<typeof ProviderQuotaBalanceSchema>;
+
+export const ProviderQuotaDetailSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  value: z.string(),
+  tone: QuotaToneSchema.optional(),
+});
+
+export type ProviderQuotaDetail = z.infer<typeof ProviderQuotaDetailSchema>;
+
+export const ProviderQuotaSchema = z.object({
+  sourceId: z.string(),
+  sourceLabel: z.string(),
+  planLabel: z.string().nullable(),
+  accountLabel: z.string().nullable(),
+  status: z.enum(["available", "unavailable", "error"]),
+  error: z.string().nullable(),
+  windows: z.array(ProviderQuotaWindowSchema),
+  balances: z.array(ProviderQuotaBalanceSchema),
+  details: z.array(ProviderQuotaDetailSchema),
+});
+
+export type ProviderQuota = z.infer<typeof ProviderQuotaSchema>;
+
 export const SessionMetricsResponseSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("available"),
@@ -74,12 +123,14 @@ export const SessionMetricsResponseSchema = z.discriminatedUnion("status", [
     lastStep: TokenBucketSchema.nullable(),
     costUsd: z.number().nonnegative().nullable().optional(),
     timing: TimingSummarySchema.nullable(),
+    quota: ProviderQuotaSchema.nullable().optional(),
     observedAt: z.string(),
   }),
   z.object({
     status: z.literal("empty"),
     provider: SupportedProviderSchema,
     reason: z.string(),
+    quota: ProviderQuotaSchema.nullable().optional(),
   }),
   z.object({
     status: z.literal("unsupported"),
@@ -93,6 +144,7 @@ export const readSessionMetricsRpc = defineRpc({
   name: "session-metrics.read",
   input: z.object({
     agentId: z.string().min(1),
+    includeQuota: z.boolean().optional(),
   }),
   output: SessionMetricsResponseSchema,
 });
