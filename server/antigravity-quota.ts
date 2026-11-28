@@ -280,6 +280,7 @@ export class AntigravityQuotaSource {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inflight = new Map<string, Promise<UsageReport>>();
   private readonly launchEnvByBinary = new Map<string, Record<string, string>>();
+  private defaultBinary: string | null = null;
 
   async discover(scope: UsageScope): Promise<UsageAccount[]> {
     if (scope.kind === "session" && scope.provider !== "antigravity") {
@@ -288,6 +289,7 @@ export class AntigravityQuotaSource {
 
     const binary = await resolveAgyBinary(scope.launch?.command);
     if (!binary) return [];
+    this.defaultBinary ??= binary;
 
     // Remember daemon-side launch env (e.g. SSH_CONNECTION=paseo) without exposing it in inputs.
     const mergedEnv: Record<string, string> = {};
@@ -317,34 +319,52 @@ export class AntigravityQuotaSource {
     ];
   }
 
-  async fetch(rawInput: unknown): Promise<UsageReport> {
+  async fetch(rawInput: unknown, options?: { force?: boolean }): Promise<UsageReport> {
     const parsed = AgyQuotaInputSchema.safeParse(rawInput);
     if (!parsed.success) {
       return { status: "error", error: "Invalid Antigravity usage source input." };
     }
 
     const { binary } = parsed.data;
-    const now = Date.now();
-    const cached = this.cache.get(binary);
-    if (cached) {
-      const age = now - cached.fetchedAt;
-      if (age < BACKGROUND_REFRESH_AFTER_MS) {
-        return cached.report;
-      }
-      if (age < MAX_REPORT_AGE_MS) {
-        void this.refresh(binary).catch(() => undefined);
-        return cached.report;
+    if (!options?.force) {
+      const now = Date.now();
+      const cached = this.cache.get(binary);
+      if (cached) {
+        const age = now - cached.fetchedAt;
+        if (age < BACKGROUND_REFRESH_AFTER_MS) {
+          return cached.report;
+        }
+        if (age < MAX_REPORT_AGE_MS) {
+          void this.refresh(binary).catch(() => undefined);
+          return cached.report;
+        }
       }
     }
 
     return this.refresh(binary);
   }
 
+  /**
+   * Quota for the default `agy` binary, served from the same SWR cache Paseo's
+   * Usage panel uses. Returns null when the Antigravity CLI is not installed.
+   */
+  async readDefault(options?: { force?: boolean }): Promise<UsageReport | null> {
+    const binary = this.defaultBinary ?? (await resolveAgyBinary());
+    if (!binary) return null;
+    this.defaultBinary ??= binary;
+    return this.fetch({ kind: "agy-cli", binary } satisfies AgyQuotaInput, options);
+  }
+
+  /** Starts the slow `agy` cold start in the background so the first popover open hits a warm cache. */
+  prewarm(): void {
+    void this.readDefault().catch(() => undefined);
+  }
+
   private refresh(binary: string): Promise<UsageReport> {
     const existing = this.inflight.get(binary);
     if (existing) return existing;
 
-    const promise = (async (): Promise<UsageReport> => {
+    const promise: Promise<UsageReport> = (async (): Promise<UsageReport> => {
       try {
         const extraEnv = this.launchEnvByBinary.get(binary) ?? {};
         const env: NodeJS.ProcessEnv = {
@@ -377,10 +397,12 @@ export class AntigravityQuotaSource {
           });
         }
         return { status: "error", error: `Antigravity quota check failed: ${message}` };
-      } finally {
+      }
+    })().finally(() => {
+      if (this.inflight.get(binary) === promise) {
         this.inflight.delete(binary);
       }
-    })();
+    });
 
     this.inflight.set(binary, promise);
     return promise;
@@ -390,5 +412,6 @@ export class AntigravityQuotaSource {
     this.cache.clear();
     this.inflight.clear();
     this.launchEnvByBinary.clear();
+    this.defaultBinary = null;
   }
 }

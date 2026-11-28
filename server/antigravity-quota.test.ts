@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { buildUsageReport, parseAgyQuotaJson, parseAgyQuotaText } from "./antigravity-quota.ts";
+import {
+  AntigravityQuotaSource,
+  buildUsageReport,
+  parseAgyQuotaJson,
+  parseAgyQuotaText,
+} from "./antigravity-quota.ts";
 
 const SAMPLE_JSON = JSON.stringify({
   conversation_id: "",
@@ -95,4 +103,42 @@ test("parseAgyQuotaText parses tab-separated fallback output", () => {
 test("buildUsageReport returns unavailable on empty output", () => {
   const report = buildUsageReport("");
   assert.equal(report.status, "unavailable");
+});
+
+test("AntigravityQuotaSource caches fresh reports, deduplicates in-flight calls, and honors force", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "agy-quota-source-test-"));
+  const counterFile = join(dir, "count.txt");
+  const scriptPath = join(dir, "mock-agy");
+  const script = `#!/bin/sh
+echo x >> ${JSON.stringify(counterFile)}
+cat <<'EOF'
+${SAMPLE_JSON}
+EOF
+`;
+  await writeFile(scriptPath, script, "utf8");
+  await chmod(scriptPath, 0o755);
+
+  const source = new AntigravityQuotaSource();
+  try {
+    const input = { kind: "agy-cli" as const, binary: scriptPath };
+    // Concurrent cold calls share one process execution
+    const [r1, r2] = await Promise.all([source.fetch(input), source.fetch(input)]);
+    assert.equal(r1.status, "available");
+    assert.equal(r2.status, "available");
+
+    // Cached call does not re-execute the binary
+    const r3 = await source.fetch(input);
+    assert.equal(r3.status, "available");
+    const countAfterCache = (await readFile(counterFile, "utf8")).trim().split("\n").length;
+    assert.equal(countAfterCache, 1);
+
+    // Forced refresh executes the binary again
+    const r4 = await source.fetch(input, { force: true });
+    assert.equal(r4.status, "available");
+    const countAfterForce = (await readFile(counterFile, "utf8")).trim().split("\n").length;
+    assert.equal(countAfterForce, 2);
+  } finally {
+    source.dispose();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
