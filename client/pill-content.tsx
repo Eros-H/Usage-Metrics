@@ -20,6 +20,67 @@ import {
   formatTokens,
 } from "../shared/format";
 
+function InputBreakdownBlock({
+  label = "Input breakdown",
+  freshInput,
+  cacheRead,
+  cacheWrite,
+  colors,
+}: {
+  label?: string;
+  freshInput: number;
+  cacheRead: number;
+  cacheWrite: number;
+  colors: PluginButtonContentProps["theme"]["colors"];
+}) {
+  const total = freshInput + cacheRead + cacheWrite;
+  if (total <= 0) return null;
+
+  const readPct = (cacheRead / total) * 100;
+  const writePct = (cacheWrite / total) * 100;
+  const freshPct = (freshInput / total) * 100;
+
+  const items: Array<{ label: string; value: string; color: string }> = [
+    { label: cacheWrite > 0 ? "Cache read" : "Cached", value: formatTokens(cacheRead), color: colors.statusSuccess },
+  ];
+  if (cacheWrite > 0) {
+    items.push({ label: "Cache write", value: formatTokens(cacheWrite), color: colors.statusWarning });
+  }
+  items.push({ label: "Fresh", value: formatTokens(freshInput), color: colors.accent });
+
+  return (
+    <View style={styles.breakdownBlock}>
+      <Text style={[styles.rowLabel, { color: colors.foregroundMuted }]}>{label}</Text>
+      <View style={[styles.stackedBar, { backgroundColor: colors.surface2 }]}>
+        {readPct > 0 ? (
+          <View style={[styles.stackedSegment, { flexGrow: readPct, backgroundColor: colors.statusSuccess }]} />
+        ) : null}
+        {writePct > 0 ? (
+          <View style={[styles.stackedSegment, { flexGrow: writePct, backgroundColor: colors.statusWarning }]} />
+        ) : null}
+        {freshPct > 0 ? (
+          <View style={[styles.stackedSegment, { flexGrow: freshPct, backgroundColor: colors.accent }]} />
+        ) : null}
+      </View>
+      <View style={styles.breakdownGrid}>
+        {items.map((item) => (
+          <View key={item.label} style={styles.breakdownCell}>
+            <View style={styles.breakdownLabelRow}>
+              <View style={[styles.legendDot, { backgroundColor: item.color }]} />
+              <Text style={[styles.breakdownLabel, { color: colors.foregroundMuted }]} numberOfLines={1}>
+                {item.label}
+              </Text>
+            </View>
+            <Text style={[styles.breakdownValue, { color: colors.foreground }]} numberOfLines={1}>
+              {item.value}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function MetricRow({
   label,
   value,
@@ -309,15 +370,11 @@ function AgentUsageMetricsPopover(
                 textColor={colors.foreground}
               />
             ) : null}
-            <MetricRow
-              label="Input breakdown"
-              value={
-                data.totals.cacheWrite > 0
-                  ? `${formatTokens(data.totals.freshInput)} fresh · ${formatTokens(data.totals.cacheRead)} read · ${formatTokens(data.totals.cacheWrite)} write`
-                  : `${formatTokens(data.totals.freshInput)} fresh · ${formatTokens(data.totals.cacheRead)} cached`
-              }
-              mutedColor={colors.foregroundMuted}
-              textColor={colors.foreground}
+            <InputBreakdownBlock
+              freshInput={data.totals.freshInput}
+              cacheRead={data.totals.cacheRead}
+              cacheWrite={data.totals.cacheWrite}
+              colors={colors}
             />
             {data.totals.reasoning !== null && data.totals.reasoning > 0 ? (
               <MetricRow
@@ -357,11 +414,12 @@ function AgentUsageMetricsPopover(
                 mutedColor={colors.foregroundMuted}
                 textColor={colors.foreground}
               />
-              <MetricRow
-                label="Prompt"
-                value={`${formatTokens(data.lastStep.freshInput)} fresh · ${formatTokens(data.lastStep.cacheRead)} cached`}
-                mutedColor={colors.foregroundMuted}
-                textColor={colors.foreground}
+              <InputBreakdownBlock
+                label="Prompt breakdown"
+                freshInput={data.lastStep.freshInput}
+                cacheRead={data.lastStep.cacheRead}
+                cacheWrite={data.lastStep.cacheWrite}
+                colors={colors}
               />
               {data.lastStep.reasoning !== null && data.lastStep.reasoning > 0 ? (
                 <MetricRow
@@ -547,5 +605,46 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     textAlign: "right",
     flexShrink: 1,
+  },
+  breakdownBlock: {
+    gap: 5,
+    paddingVertical: 2,
+  },
+  stackedBar: {
+    height: 5,
+    borderRadius: 3,
+    overflow: "hidden",
+    flexDirection: "row",
+  },
+  stackedSegment: {
+    height: 5,
+    flexBasis: 0,
+  },
+  breakdownGrid: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  breakdownCell: {
+    flex: 1,
+    gap: 2,
+  },
+  breakdownLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  legendDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  breakdownLabel: {
+    fontSize: 11,
+  },
+  breakdownValue: {
+    fontSize: 12,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
 });
