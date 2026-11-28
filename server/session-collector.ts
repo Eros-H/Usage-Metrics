@@ -1,15 +1,22 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
+import type { UsageReport } from "@getpaseo/plugin/server/usage";
 import type {
   ProviderQuota,
   QuotaTone,
   SessionMetricsResponse,
   SupportedProvider,
 } from "../shared/contracts.ts";
+import { SwrCache, type SwrPolicy } from "../shared/swr-cache.ts";
 import { AntigravitySessionReader } from "./antigravity-session.ts";
 import { ClaudeSessionReader } from "./claude-session.ts";
 import { CodexSessionReader } from "./codex-session.ts";
 
 const REFRESH_THROTTLE_MS = 1_500;
+/** Plan quota moves slowly; serve it from cache and revalidate in the background. */
+const QUOTA_POLICY: SwrPolicy = { freshMs: 60_000, staleMs: 30 * 60_000 };
+const LIST_USAGE_SOURCES = ["claude", "codex", "antigravity"] as const;
+
+type PaseoApi = PluginHandlerContext["paseo"];
 
 function isClaudeFamily(provider: string): provider is "claude" | "deepseek" | "deepseek-sweeps" {
   return provider === "claude" || provider === "deepseek" || provider === "deepseek-sweeps";
@@ -161,38 +168,105 @@ export function extractProviderQuota(
   };
 }
 
+/** Converts a plugin-owned `UsageReport` into the popover's quota card. */
+export function quotaFromUsageReport(
+  report: UsageReport,
+  sourceId: string,
+  sourceLabel: string,
+): ProviderQuota | null {
+  return extractProviderQuota([{ providerId: sourceId, sourceLabel, report }], sourceId);
+}
+
+export interface SessionMetricsCollectorOptions {
+  antigravityBaseDir?: string;
+  codexHome?: string;
+  claudeDir?: string;
+  /**
+   * Reads Antigravity quota straight from the plugin's own usage source so the
+   * popover never waits on every other provider's `listUsage()` fetch.
+   */
+  antigravityQuota?: (options?: { force?: boolean }) => Promise<UsageReport | null>;
+}
+
 export class SessionMetricsCollector {
   private readonly agy: AntigravitySessionReader;
   private readonly codex: CodexSessionReader;
   private readonly claude: ClaudeSessionReader;
+  private readonly antigravityQuota: ((options?: { force?: boolean }) => Promise<UsageReport | null>) | null;
   private readonly refreshedAt = new Map<string, number>();
+  private readonly sessionReads = new SwrCache<string, SessionMetricsResponse>();
+  private readonly quotaCache = new SwrCache<string, ProviderQuota | null>({
+    shouldCache: (quota) => quota !== null && quota.status === "available",
+  });
+  private listUsageInflight: Promise<readonly unknown[]> | null = null;
 
-  constructor(options?: { antigravityBaseDir?: string; codexHome?: string; claudeDir?: string }) {
+  constructor(options?: SessionMetricsCollectorOptions) {
     this.agy = new AntigravitySessionReader(options?.antigravityBaseDir);
     this.codex = new CodexSessionReader(options?.codexHome);
     this.claude = new ClaudeSessionReader(options?.claudeDir);
+    this.antigravityQuota = options?.antigravityQuota ?? null;
   }
 
-  private async readQuota(
+  /** Plan quota for `provider`; never blocks on a refresh when any cached value exists. */
+  async readQuota(
     provider: string,
-    paseo: PluginHandlerContext["paseo"],
+    paseo: PaseoApi,
+    options?: { force?: boolean },
   ): Promise<ProviderQuota | null> {
     const sourceId = usageSourceIdForProvider(provider);
     if (!sourceId) return null;
+    const loader = () => this.loadQuota(sourceId, paseo, options);
     try {
-      const result = await paseo.providers.listUsage();
-      const providers = Array.isArray(result?.providers) ? result.providers : [];
-      return extractProviderQuota(providers, sourceId);
+      return options?.force
+        ? await this.quotaCache.refresh(sourceId, loader)
+        : await this.quotaCache.get(sourceId, loader, QUOTA_POLICY);
     } catch {
-      return null;
+      return this.quotaCache.peek(sourceId)?.value ?? null;
     }
   }
 
-  async readAgent(
-    agentId: string,
-    paseo: PluginHandlerContext["paseo"],
-    options?: { includeQuota?: boolean },
-  ): Promise<SessionMetricsResponse> {
+  private fetchListUsage(paseo: PaseoApi): Promise<readonly unknown[]> {
+    if (this.listUsageInflight) return this.listUsageInflight;
+    const promise = Promise.resolve()
+      .then(() => paseo.providers.listUsage())
+      .then((result) => (Array.isArray(result?.providers) ? result.providers : []))
+      .finally(() => {
+        if (this.listUsageInflight === promise) {
+          this.listUsageInflight = null;
+        }
+      });
+    this.listUsageInflight = promise;
+    return promise;
+  }
+
+  private async loadQuota(
+    sourceId: string,
+    paseo: PaseoApi,
+    options?: { force?: boolean },
+  ): Promise<ProviderQuota | null> {
+    if (sourceId === "antigravity" && this.antigravityQuota) {
+      const report = await this.antigravityQuota(options);
+      return report ? quotaFromUsageReport(report, "antigravity", "Antigravity") : null;
+    }
+
+    const providers = await this.fetchListUsage(paseo);
+    // One listUsage() round-trip refreshes every provider it reports.
+    for (const other of LIST_USAGE_SOURCES) {
+      if (other === sourceId || (other === "antigravity" && this.antigravityQuota)) continue;
+      const quota = extractProviderQuota(providers, other);
+      if (quota && quota.status === "available") {
+        this.quotaCache.set(other, quota);
+      }
+    }
+    return extractProviderQuota(providers, sourceId);
+  }
+
+  /** Session metrics for `agentId`; concurrent callers share one read. */
+  readAgent(agentId: string, paseo: PaseoApi): Promise<SessionMetricsResponse> {
+    return this.sessionReads.refresh(agentId, () => this.collectAgent(agentId, paseo));
+  }
+
+  private async collectAgent(agentId: string, paseo: PaseoApi): Promise<SessionMetricsResponse> {
     const ref = paseo.agents.ref(agentId);
     const now = Date.now();
     const shouldRefresh =
@@ -225,34 +299,30 @@ export class SessionMetricsCollector {
       totalCostUsd?: number;
     } | null;
 
-    const quotaPromise = options?.includeQuota ? this.readQuota(provider, paseo) : Promise.resolve(null);
-
-    let response: SessionMetricsResponse;
     if (provider === "antigravity") {
-      response = this.agy.read(handle, fallbackModel);
-    } else if (provider === "codex") {
-      response = await this.codex.read(handle, fallbackModel);
-    } else if (isClaudeFamily(provider)) {
-      response = await this.claude.read(handle, {
+      return this.agy.read(handle, fallbackModel);
+    }
+    if (provider === "codex") {
+      return this.codex.read(handle, fallbackModel);
+    }
+    if (isClaudeFamily(provider)) {
+      return this.claude.read(handle, {
         provider: provider as SupportedProvider,
         cwd: agent.cwd,
         fallbackModel,
         contextWindowMax: lastUsage?.contextWindowMaxTokens ?? null,
         costUsd: lastUsage?.totalCostUsd ?? null,
       });
-    } else {
-      return { status: "unsupported", provider };
     }
-
-    const quota = await quotaPromise;
-    if (response.status === "available" || response.status === "empty") {
-      return { ...response, quota };
-    }
-    return response;
+    return { status: "unsupported", provider };
   }
 
   dispose(): void {
     this.refreshedAt.clear();
+    this.sessionReads.clear();
+    this.quotaCache.clear();
+    this.listUsageInflight = null;
+    this.agy.clear();
     this.codex.clear();
     this.claude.clear();
   }

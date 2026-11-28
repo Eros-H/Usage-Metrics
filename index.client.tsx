@@ -1,4 +1,5 @@
 import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
+import { clearClientMetricsCache, evictAgentMetrics } from "./client/metrics-cache";
 import { UsageMetricsPopover } from "./client/pill-content";
 import { createMetricsPillIcon } from "./client/pill-controller";
 
@@ -26,6 +27,7 @@ export default function contribute(client: PluginClientContext) {
   const removePill = (agentId: string) => {
     pills.get(agentId)?.handle.remove();
     pills.delete(agentId);
+    evictAgentMetrics(agentId);
   };
 
   const syncAgent = (agent: CatalogAgentLike) => {
@@ -105,6 +107,7 @@ export default function contribute(client: PluginClientContext) {
     for (const agentId of [...pills.keys()]) {
       removePill(agentId);
     }
+    clearClientMetricsCache();
     await subscription?.release().catch(() => undefined);
   };
 }

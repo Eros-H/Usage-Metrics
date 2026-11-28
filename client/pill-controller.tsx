@@ -6,8 +6,18 @@ import {
   type PluginButtonRegistration,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { readSessionMetricsRpc, type SessionMetricsResponse } from "../shared/contracts";
+import {
+  readProviderQuotaRpc,
+  readSessionMetricsRpc,
+  type SessionMetricsResponse,
+} from "../shared/contracts";
 import { formatTokens } from "../shared/format";
+import {
+  CLIENT_QUOTA_POLICY,
+  providerQuotaCache,
+  quotaProviderFor,
+  sessionMetricsCache,
+} from "./metrics-cache";
 
 function formatPillLabel(data: SessionMetricsResponse): string {
   if (data.status !== "available") return "Metrics";
@@ -24,8 +34,8 @@ function formatPillLabel(data: SessionMetricsResponse): string {
 }
 
 /**
- * Renders the composer pill icon and keeps the pill label synced with live
- * Antigravity / Codex session metrics while mounted.
+ * Renders the composer pill icon, keeps the pill label synced with live session
+ * metrics, and warms the shared client caches so opening the popover renders immediately.
  */
 export function createMetricsPillIcon(
   getHandle: () => PluginButtonRegistration | null,
@@ -34,19 +44,34 @@ export function createMetricsPillIcon(
   return function MetricsPillIcon({ size, color }: PluginButtonIconProps) {
     const agent = useAgent(agentId);
     const readMetrics = useRpc(readSessionMetricsRpc);
+    const readQuota = useRpc(readProviderQuotaRpc);
     const lastLabelRef = useRef<string | null>(null);
+    const quotaProvider = quotaProviderFor(agent?.provider);
+
+    useEffect(() => {
+      const syncFromCache = () => {
+        const cached = sessionMetricsCache.peek(agentId)?.value;
+        if (!cached) return;
+        const label = formatPillLabel(cached);
+        if (label !== lastLabelRef.current) {
+          lastLabelRef.current = label;
+          getHandle()?.update({ label });
+        }
+      };
+
+      syncFromCache();
+      return sessionMetricsCache.subscribe((changedKey) => {
+        if (changedKey === undefined || changedKey === agentId) {
+          syncFromCache();
+        }
+      });
+    }, []);
 
     useEffect(() => {
       let cancelled = false;
       const update = async () => {
         try {
-          const next = await readMetrics({ agentId, includeQuota: false });
-          if (cancelled) return;
-          const label = formatPillLabel(next);
-          if (label !== lastLabelRef.current) {
-            lastLabelRef.current = label;
-            getHandle()?.update({ label });
-          }
+          await sessionMetricsCache.refresh(agentId, () => readMetrics({ agentId }));
         } catch {
           // Keep last rendered label on transient RPC failure.
         }
@@ -56,13 +81,24 @@ export function createMetricsPillIcon(
       if (agent?.status !== "running") return () => { cancelled = true; };
 
       const timer = setInterval(() => {
-        void update();
+        if (!cancelled) void update();
       }, 3_000);
       return () => {
         cancelled = true;
         clearInterval(timer);
       };
     }, [agent?.status, agent?.lastActivityAt, readMetrics]);
+
+    useEffect(() => {
+      if (!quotaProvider) return;
+      void providerQuotaCache
+        .get(
+          quotaProvider,
+          () => readQuota({ provider: quotaProvider }).then((res) => res.quota),
+          CLIENT_QUOTA_POLICY,
+        )
+        .catch(() => undefined);
+    }, [quotaProvider, readQuota]);
 
     return <Icon name="Gauge" size={size} color={color} />;
   };

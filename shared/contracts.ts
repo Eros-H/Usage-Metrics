@@ -123,14 +123,12 @@ export const SessionMetricsResponseSchema = z.discriminatedUnion("status", [
     lastStep: TokenBucketSchema.nullable(),
     costUsd: z.number().nonnegative().nullable().optional(),
     timing: TimingSummarySchema.nullable(),
-    quota: ProviderQuotaSchema.nullable().optional(),
     observedAt: z.string(),
   }),
   z.object({
     status: z.literal("empty"),
     provider: SupportedProviderSchema,
     reason: z.string(),
-    quota: ProviderQuotaSchema.nullable().optional(),
   }),
   z.object({
     status: z.literal("unsupported"),
@@ -144,7 +142,18 @@ export const readSessionMetricsRpc = defineRpc({
   name: "session-metrics.read",
   input: z.object({
     agentId: z.string().min(1),
-    includeQuota: z.boolean().optional(),
   }),
   output: SessionMetricsResponseSchema,
+});
+
+/** Plan quota for a session's provider, served from a daemon-side SWR cache. */
+export const readProviderQuotaRpc = defineRpc({
+  name: "session-metrics.quota",
+  input: z.object({
+    provider: z.string().min(1),
+    force: z.boolean().optional(),
+  }),
+  output: z.object({
+    quota: ProviderQuotaSchema.nullable(),
+  }),
 });

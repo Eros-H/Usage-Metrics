@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useAgent, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import {
+  readProviderQuotaRpc,
   readSessionMetricsRpc,
   type ProviderQuota,
   type QuotaTone,
-  type SessionMetricsResponse,
 } from "../shared/contracts";
 import {
   CACHE_HIT_OK_PERCENT,
@@ -19,6 +19,15 @@ import {
   formatTokenPair,
   formatTokens,
 } from "../shared/format";
+import {
+  CLIENT_QUOTA_POLICY,
+  SESSION_POPOVER_POLICY,
+  providerQuotaCache,
+  quotaProviderFor,
+  sessionMetricsCache,
+  useCachedProviderQuota,
+  useCachedSessionMetrics,
+} from "./metrics-cache";
 
 function InputBreakdownBlock({
   label = "Input breakdown",
@@ -233,38 +242,108 @@ function AgentUsageMetricsPopover(
   const { theme, agentId } = props;
   const agent = useAgent(agentId);
   const readMetrics = useRpc(readSessionMetricsRpc);
+  const readQuota = useRpc(readProviderQuotaRpc);
 
-  const [data, setData] = useState<SessionMetricsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedData = useCachedSessionMetrics(agentId);
+  const data = cachedData ?? null;
+  const activeProvider = data?.provider ?? agent?.provider ?? "";
+  const quotaProvider = quotaProviderFor(activeProvider);
+  const cachedQuota = useCachedProviderQuota(quotaProvider);
+
+  const [fallbackQuota, setFallbackQuota] = useState<ProviderQuota | null>(null);
+  const [loading, setLoading] = useState(!cachedData);
   const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await readMetrics({ agentId, includeQuota: true });
-      setData(next);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [agentId, readMetrics]);
+  const mountedRef = useRef(true);
+  const initializedAgentRef = useRef<string | null>(null);
 
   useEffect(() => {
-    void load();
-  }, [load, agent?.status, agent?.lastActivityAt]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setFallbackQuota(null);
+  }, [quotaProvider]);
+
+  const loadSession = useCallback(
+    async (force: boolean) => {
+      if (!sessionMetricsCache.peek(agentId)) {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        const loader = () => readMetrics({ agentId });
+        if (force) {
+          await sessionMetricsCache.refresh(agentId, loader);
+        } else {
+          await sessionMetricsCache.get(agentId, loader, SESSION_POPOVER_POLICY);
+        }
+      } catch (err) {
+        if (mountedRef.current && !sessionMetricsCache.peek(agentId)) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (mountedRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [agentId, readMetrics],
+  );
+
+  const loadQuota = useCallback(
+    async (force: boolean) => {
+      if (!quotaProvider) return;
+      try {
+        const loader = () =>
+          readQuota({ provider: quotaProvider, force: force ? true : undefined }).then(
+            (res) => res.quota,
+          );
+        const next = force
+          ? await providerQuotaCache.refresh(quotaProvider, loader)
+          : await providerQuotaCache.get(quotaProvider, loader, CLIENT_QUOTA_POLICY);
+        if (!mountedRef.current) return;
+        if (next && next.status !== "available") {
+          setFallbackQuota(next);
+        } else {
+          setFallbackQuota(null);
+        }
+      } catch {
+        // Keep rendering session metrics even if plan quota fails to load.
+      }
+    },
+    [quotaProvider, readQuota],
+  );
+
+  useEffect(() => {
+    const isFirstForAgent = initializedAgentRef.current !== agentId;
+    initializedAgentRef.current = agentId;
+    void loadSession(!isFirstForAgent);
+  }, [agentId, loadSession, agent?.status, agent?.lastActivityAt]);
 
   useEffect(() => {
     if (agent?.status !== "running") return;
     const timer = setInterval(() => {
-      void load();
+      void sessionMetricsCache
+        .get(agentId, () => readMetrics({ agentId }), { freshMs: 2_500, staleMs: 0 })
+        .catch(() => undefined);
     }, 3_000);
     return () => clearInterval(timer);
-  }, [agent?.status, load]);
+  }, [agent?.status, agentId, readMetrics]);
+
+  useEffect(() => {
+    if (!quotaProvider) return;
+    void loadQuota(false);
+  }, [quotaProvider, loadQuota]);
+
+  const handleRefresh = useCallback(() => {
+    void loadSession(true);
+    void loadQuota(true);
+  }, [loadSession, loadQuota]);
 
   const colors = theme.colors;
-  const activeProvider = data?.provider ?? agent?.provider ?? "";
   const providerTitle =
     activeProvider === "antigravity"
       ? "Antigravity"
@@ -285,8 +364,7 @@ function AgentUsageMetricsPopover(
     return colors.statusSuccess;
   };
 
-  const quota =
-    data && (data.status === "available" || data.status === "empty") ? (data.quota ?? null) : null;
+  const quota = cachedQuota ?? fallbackQuota;
 
   return (
     <View style={styles.container}>
@@ -303,14 +381,14 @@ function AgentUsageMetricsPopover(
         </View>
         <Pressable
           accessibilityLabel="Refresh metrics"
-          onPress={() => void load()}
+          onPress={handleRefresh}
           style={({ pressed }) => [styles.refreshBtn, pressed && { opacity: 0.6 }]}
         >
           <Icon name="RefreshCw" size={14} color={colors.foregroundMuted} />
         </Pressable>
       </View>
 
-      {error ? (
+      {error && !data ? (
         <Text style={[styles.emptyText, { color: colors.statusDanger }]}>{error}</Text>
       ) : loading && !data ? (
         <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>Loading metrics…</Text>

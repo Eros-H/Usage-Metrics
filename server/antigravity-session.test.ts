@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
+  AntigravitySessionReader,
   extractAntigravityConversationId,
   summarizeAntigravityDb,
 } from "./antigravity-session.ts";
@@ -158,4 +162,74 @@ test("summarizeAntigravityDb decodes protobuf generations, deduplicates, and com
   assert.equal(summary.timing?.modelMs, 6000);
   assert.equal(summary.timing?.toolMs, 6000);
   assert.equal(summary.timing?.outputTokensPerSec, 250);
+});
+
+test("AntigravitySessionReader stat-caches unchanged DB and invalidates on WAL writes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agy-session-cache-test-"));
+  const convId = "8897303a-cee0-47d2-b7f2-ffdcffc28014";
+  const convDir = join(root, "conversations");
+  await mkdir(convDir, { recursive: true });
+  const dbPath = join(convDir, `${convId}.db`);
+
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB);
+      CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+    `);
+    db.prepare("INSERT INTO steps (idx, step_type, metadata) VALUES (?, ?, ?)").run(1, 14, new Uint8Array(0));
+    db.prepare("INSERT INTO gen_metadata (idx, data) VALUES (?, ?)").run(
+      1,
+      buildGenMetadata({
+        id: "resp-1",
+        fresh: 1000,
+        cacheRead: 4000,
+        output: 200,
+        reasoning: 50,
+        ctxUsed: 5200,
+        ctxMax: 512000,
+        ttftSec: 1,
+        streamSec: 2,
+        model: "gemini-4-neon",
+        label: "Gemini 4 Neon",
+      }),
+    );
+
+    const reader = new AntigravitySessionReader(root);
+    const first = reader.read(convId);
+    assert.equal(first.status, "available");
+    assert.equal(first.steps, 1);
+
+    // Unchanged DB + WAL returns the exact cached response object without re-parsing
+    const second = reader.read(convId);
+    assert.strictEqual(second, first);
+
+    // Append another generation in WAL mode (without closing/checkpointing) -> must invalidate
+    db.prepare("INSERT INTO gen_metadata (idx, data) VALUES (?, ?)").run(
+      2,
+      buildGenMetadata({
+        id: "resp-2",
+        fresh: 500,
+        cacheRead: 9500,
+        output: 300,
+        reasoning: 100,
+        ctxUsed: 10300,
+        ctxMax: 512000,
+        ttftSec: 1,
+        streamSec: 2,
+        model: "gemini-4-neon",
+        label: "Gemini 4 Neon",
+      }),
+    );
+
+    const third = reader.read(convId);
+    assert.equal(third.status, "available");
+    assert.equal(third.steps, 2);
+    assert.notStrictEqual(third, first);
+    reader.clear();
+  } finally {
+    db.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

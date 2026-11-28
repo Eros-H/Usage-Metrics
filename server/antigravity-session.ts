@@ -5,7 +5,7 @@
  * Zero external dependencies: uses Node 22's built-in `node:sqlite` and a small
  * protobuf wire reader tailored to `gen_metadata` and `steps`.
  */
-import { existsSync } from "node:fs";
+import { statSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -409,8 +409,22 @@ export function summarizeAntigravityDb(db: DatabaseSync, fallbackModel?: string 
   };
 }
 
+function statOrNull(filePath: string): Stats | null {
+  try {
+    return statSync(filePath);
+  } catch {
+    return null;
+  }
+}
+
+interface CachedSummary {
+  fingerprint: string;
+  response: SessionMetricsResponse;
+}
+
 export class AntigravitySessionReader {
   private readonly conversationsDir: string;
+  private readonly summaries = new Map<string, CachedSummary>();
 
   constructor(baseDir = join(homedir(), ".gemini", "antigravity-cli")) {
     this.conversationsDir = join(baseDir, "conversations");
@@ -427,7 +441,9 @@ export class AntigravitySessionReader {
     }
 
     const dbPath = join(this.conversationsDir, `${conversationId}.db`);
-    if (!existsSync(dbPath)) {
+    const dbStat = statOrNull(dbPath);
+    if (!dbStat) {
+      this.summaries.delete(conversationId);
       return {
         status: "empty",
         provider: "antigravity",
@@ -435,10 +451,29 @@ export class AntigravitySessionReader {
       };
     }
 
+    // SQLite WAL mode lands new rows in `<db>-wal` before checkpointing into the main file,
+    // so both files must be unchanged for the previous summary to still be current.
+    const walStat = statOrNull(`${dbPath}-wal`);
+    const fingerprint = [
+      dbStat.ino,
+      dbStat.mtimeMs,
+      dbStat.size,
+      walStat?.ino ?? 0,
+      walStat?.mtimeMs ?? 0,
+      walStat?.size ?? 0,
+      fallbackModel ?? "",
+    ].join(":");
+    const cached = this.summaries.get(conversationId);
+    if (cached?.fingerprint === fingerprint) {
+      return cached.response;
+    }
+
     let db: DatabaseSync | null = null;
     try {
       db = new DatabaseSync(dbPath, { readOnly: true });
-      return summarizeAntigravityDb(db, fallbackModel);
+      const response = summarizeAntigravityDb(db, fallbackModel);
+      this.summaries.set(conversationId, { fingerprint, response });
+      return response;
     } catch (err) {
       return {
         status: "empty",
@@ -452,5 +487,9 @@ export class AntigravitySessionReader {
         // Ignore close errors on read-only handles.
       }
     }
+  }
+
+  clear(): void {
+    this.summaries.clear();
   }
 }

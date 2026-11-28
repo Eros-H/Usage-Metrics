@@ -23,7 +23,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types server/*.test.ts"
+    "test": "node --test --experimental-strip-types server/*.test.ts shared/*.test.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.18.1",
