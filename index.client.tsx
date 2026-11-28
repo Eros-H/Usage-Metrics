@@ -2,7 +2,13 @@ import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/pl
 import { UsageMetricsPopover } from "./client/pill-content";
 import { createMetricsPillIcon } from "./client/pill-controller";
 
-const SUPPORTED_PROVIDERS = new Set(["antigravity", "codex"]);
+const SUPPORTED_PROVIDERS = new Set([
+  "antigravity",
+  "codex",
+  "claude",
+  "deepseek",
+  "deepseek-sweeps",
+]);
 
 interface CatalogAgentLike {
   id: string;

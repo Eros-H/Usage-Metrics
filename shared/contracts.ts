@@ -1,6 +1,16 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
+export const SupportedProviderSchema = z.enum([
+  "antigravity",
+  "codex",
+  "claude",
+  "deepseek",
+  "deepseek-sweeps",
+]);
+
+export type SupportedProvider = z.infer<typeof SupportedProviderSchema>;
+
 export const AgyQuotaInputSchema = z.object({
   kind: z.literal("agy-cli"),
   binary: z.string().min(1),
@@ -54,7 +64,7 @@ export type TimingSummary = z.infer<typeof TimingSummarySchema>;
 export const SessionMetricsResponseSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("available"),
-    provider: z.enum(["antigravity", "codex"]),
+    provider: SupportedProviderSchema,
     model: z.string().nullable(),
     modelLabel: z.string().nullable(),
     turns: z.number().int().nonnegative(),
@@ -62,12 +72,13 @@ export const SessionMetricsResponseSchema = z.discriminatedUnion("status", [
     context: ContextWindowSchema.nullable(),
     totals: TokenBucketSchema,
     lastStep: TokenBucketSchema.nullable(),
+    costUsd: z.number().nonnegative().nullable().optional(),
     timing: TimingSummarySchema.nullable(),
     observedAt: z.string(),
   }),
   z.object({
     status: z.literal("empty"),
-    provider: z.enum(["antigravity", "codex"]),
+    provider: SupportedProviderSchema,
     reason: z.string(),
   }),
   z.object({

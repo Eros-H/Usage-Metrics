@@ -1,6 +1,6 @@
 # Usage Metrics
 
-Adds **Antigravity plan quotas** to Paseo's native Usage panel and adds a **session metrics pill + popover** (context window, token totals, cache-hit rate, reasoning tokens, turns/steps, and Antigravity decode speed/TTFT) for **Antigravity** and **Codex** sessions.
+Adds **Antigravity plan quotas** to Paseo's native Usage panel and adds a unified **session metrics pill + popover** (context window, token totals, cache-hit rate, reasoning tokens, cost, turns/steps, and Antigravity decode speed/TTFT) across **Antigravity**, **Codex**, and **Claude** (including DeepSeek Claude-backed sessions).
 
 ## What it adds
 
@@ -9,10 +9,11 @@ Adds **Antigravity plan quotas** to Paseo's native Usage panel and adds a **sess
 - Reads Gemini and Claude/GPT 5-hour and weekly quota pools by running `agy -p "/quota" --output-format json` on the daemon host—never reads OAuth token files directly.
 - Uses an in-memory stale-while-revalidate cache so opening the Usage panel is instant.
 
-### 2. Per-session metrics pill & popover for Antigravity and Codex
-- Appears beside the composer on **Antigravity** and **Codex** sessions (leaving Claude's built-in session metrics untouched).
+### 2. Unified per-session metrics pill & popover (Antigravity, Codex, Claude)
+- Appears beside the composer across **Antigravity**, **Codex**, and **Claude** (plus Claude-backed DeepSeek) sessions so all three providers share one consistent detailed view.
 - **Antigravity**: reads `~/.gemini/antigravity-cli/conversations/<conversation-id>.db` read-only via Node's built-in `node:sqlite`, decoding `gen_metadata` and `steps` for context occupancy, session and last-step tokens, cache-hit percentage, thinking tokens, TTFT, output decode speed, and tool wall time.
 - **Codex**: incrementally tails `~/.codex/sessions/**/rollout-*<session-id>.jsonl` (and `archived_sessions`) for context window usage, cumulative and last-step tokens, cache-hit percentage (accounting for OpenAI's inclusive `input_tokens`), reasoning tokens, and deduplicated step counts.
+- **Claude / DeepSeek**: incrementally tails `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`, deduplicating multi-block requests by `requestId` / `message.id` for context occupancy, fresh/cache-read/cache-write breakdown, cache-hit percentage, thinking tokens, turns/steps, and session cost.
 
 ## Requirements
 

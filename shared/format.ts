@@ -69,3 +69,9 @@ export function formatRate(tokensPerSec: number | null | undefined): string | nu
   }
   return `~${Math.round(tokensPerSec)} tok/s`;
 }
+
+export function formatCostUsd(usd: number | null | undefined): string | null {
+  if (usd === null || usd === undefined || !Number.isFinite(usd) || usd <= 0) return null;
+  if (usd < 0.0005) return "<$0.001";
+  return usd < 0.9995 ? `$${usd.toFixed(3)}` : `$${usd.toFixed(2)}`;
+}

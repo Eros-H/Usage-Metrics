@@ -6,6 +6,7 @@ import { readSessionMetricsRpc, type SessionMetricsResponse } from "../shared/co
 import {
   CACHE_HIT_OK_PERCENT,
   formatContextTokens,
+  formatCostUsd,
   formatDuration,
   formatRate,
   formatTokenPair,
@@ -80,12 +81,17 @@ function AgentUsageMetricsPopover(
   }, [agent?.status, load]);
 
   const colors = theme.colors;
+  const activeProvider = data?.provider ?? agent?.provider ?? "";
   const providerTitle =
-    data?.provider === "antigravity" || agent?.provider === "antigravity"
+    activeProvider === "antigravity"
       ? "Antigravity"
-      : data?.provider === "codex" || agent?.provider === "codex"
+      : activeProvider === "codex"
         ? "Codex"
-        : "Usage Metrics";
+        : activeProvider === "claude"
+          ? "Claude"
+          : activeProvider === "deepseek" || activeProvider === "deepseek-sweeps"
+            ? "DeepSeek"
+            : "Usage Metrics";
 
   const cacheColor = (pct: number | null) =>
     pct !== null && pct >= CACHE_HIT_OK_PERCENT ? colors.statusSuccess : colors.foreground;
@@ -124,7 +130,7 @@ function AgentUsageMetricsPopover(
         <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>Loading metrics…</Text>
       ) : !data || data.status === "unsupported" ? (
         <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>
-          Detailed local metrics are available for Antigravity and Codex sessions.
+          Detailed local metrics are available for Antigravity, Codex, and Claude sessions.
         </Text>
       ) : data.status === "empty" ? (
         <Text style={[styles.emptyText, { color: colors.foregroundMuted }]}>{data.reason}</Text>
@@ -193,6 +199,14 @@ function AgentUsageMetricsPopover(
               <MetricRow
                 label="Reasoning output"
                 value={formatTokens(data.totals.reasoning)}
+                mutedColor={colors.foregroundMuted}
+                textColor={colors.foreground}
+              />
+            ) : null}
+            {formatCostUsd(data.costUsd) ? (
+              <MetricRow
+                label="Cost"
+                value={formatCostUsd(data.costUsd)!}
                 mutedColor={colors.foregroundMuted}
                 textColor={colors.foreground}
               />
