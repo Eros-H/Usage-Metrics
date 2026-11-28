@@ -1,6 +1,6 @@
 status: canonical
 
-# Paseo · Usage Metrics
+# Usage Metrics
 
 - Repo class: public (`https://github.com/Eros-H/Usage-Metrics`).
 - Working branch: `main`.

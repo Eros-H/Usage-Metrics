@@ -1,22 +1,37 @@
 # Usage Metrics
 
-Adds **Antigravity plan quotas** to Paseo's native Usage panel and adds a unified **session metrics pill + popover** (context window, token totals, cache-hit rate, reasoning tokens, cost, turns/steps, and Antigravity decode speed/TTFT) across **Antigravity**, **Codex**, and **Claude** (including DeepSeek Claude-backed sessions).
+Usage Metrics adds Antigravity plan quotas to Paseo's Usage panel and a session metrics pill beside the composer for Antigravity, Codex, and Claude agents (including Claude-backed DeepSeek sessions).
 
 ## What it adds
 
-### 1. Native Antigravity Usage source
-- Appears directly in Paseo's **Usage** modal and at the bottom of Antigravity agents' native Context window popover.
-- Reads Gemini and Claude/GPT 5-hour and weekly quota pools by running `agy -p "/quota" --output-format json` on the daemon host—never reads OAuth token files directly.
-- Uses an in-memory stale-while-revalidate cache so opening the Usage panel is instant.
+### Antigravity usage source
+- Shows Gemini and Claude/GPT 5-hour and weekly quota bars with reset countdowns in Paseo's **Usage** panel and in the Antigravity context window popover.
+- Runs `agy -p "/quota" --output-format json` on the daemon host. It never reads OAuth token files.
+- Caches the last result in memory and refreshes it in the background, so the panel opens instantly.
 
-### 2. Unified per-session metrics pill & popover (Antigravity, Codex, Claude)
-- Appears beside the composer across **Antigravity**, **Codex**, and **Claude** (plus Claude-backed DeepSeek) sessions so all three providers share one consistent detailed view.
-- **Antigravity**: reads `~/.gemini/antigravity-cli/conversations/<conversation-id>.db` read-only via Node's built-in `node:sqlite`, decoding `gen_metadata` and `steps` for context occupancy, session and last-step tokens, cache-hit percentage, thinking tokens, TTFT, output decode speed, and tool wall time.
-- **Codex**: incrementally tails `~/.codex/sessions/**/rollout-*<session-id>.jsonl` (and `archived_sessions`) for context window usage, cumulative and last-step tokens, cache-hit percentage (accounting for OpenAI's inclusive `input_tokens`), reasoning tokens, and deduplicated step counts.
-- **Claude / DeepSeek**: incrementally tails `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`, deduplicating multi-block requests by `requestId` / `message.id` for context occupancy, fresh/cache-read/cache-write breakdown, cache-hit percentage, thinking tokens, turns/steps, and session cost.
+### Session metrics pill and popover
+- The composer pill shows context usage, session tokens, and cache-hit rate at a glance.
+- The popover shows the provider's plan usage windows, context window occupancy, session and last-step tokens, a cached/fresh input breakdown, reasoning tokens, turns and steps, and session cost when the provider reports it.
+- Antigravity sessions also show decode speed, time to first token, model time, and tool time.
 
-## Requirements
+## Setup
 
-- Paseo `>= 0.18.1`
-- Node.js `>= 22.13` (for built-in `node:sqlite`)
-- Antigravity CLI (`agy`) installed and signed in on the daemon host for Antigravity quotas and sessions
+- Paseo `>= 0.18.1`.
+- Node.js `>= 22.13` on the daemon host (for the built-in `node:sqlite` module).
+- For Antigravity quotas and session metrics, the Antigravity CLI (`agy`) must be installed and signed in on the daemon host.
+- No settings or accounts are required for Codex and Claude session metrics.
+
+## Data access
+
+The plugin reads local session logs on the daemon host, read-only:
+
+- **Antigravity**: `~/.gemini/antigravity-cli/conversations/<conversation-id>.db`
+- **Codex**: `~/.codex/sessions/**/rollout-*<session-id>.jsonl` and `~/.codex/archived_sessions`
+- **Claude / DeepSeek**: `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`
+
+It only parses token counts, model names, timings, and cost from these files; prompt and response text is never displayed or sent anywhere. The plugin makes no network requests itself. The `agy` quota command contacts Google's servers with your existing Antigravity sign-in, and quota windows for Codex and Claude come from Paseo's own usage sources.
+
+## Limitations
+
+- Metrics appear only for Antigravity, Codex, Claude, and DeepSeek agents running on the same host as the Paseo daemon.
+- Cost is shown only when the provider reports it to Paseo.

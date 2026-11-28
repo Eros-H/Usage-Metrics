@@ -1,4 +1,4 @@
-# Paseo · Usage Metrics
+# Usage Metrics
 
 A [Paseo](https://paseo.sh) plugin that brings complete, unified usage visibility to **Antigravity**, **Codex**, and **Claude**:
 
@@ -18,7 +18,7 @@ paseo plugin add git:https://github.com/Eros-H/Usage-Metrics.git
 Or from a local checkout on the daemon host:
 
 ```bash
-paseo plugin add /path/to/paseo-usage-metrics
+paseo plugin add /path/to/Usage-Metrics
 ```
 
 ## Development
