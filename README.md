@@ -2,9 +2,10 @@
 
 A [Paseo](https://paseo.sh) plugin that brings complete, unified usage visibility to **Antigravity**, **Codex**, and **Claude**:
 
-1. **Native Antigravity Quota in Paseo's Usage panel** (`registerUsageSource`):
-   - Displays Gemini and Claude/GPT 5-hour and weekly quota bars with reset countdowns directly in Paseo's built-in **Usage** modal and Antigravity session popover.
+1. **Antigravity plan quota in the composer**:
+   - Displays Gemini and Claude/GPT 5-hour and weekly quota bars with reset countdowns in the Antigravity session popover.
    - Queries `agy -p "/quota" --output-format json` on the daemon host (with tab-separated text fallback and stale-while-revalidate caching) and never reads OAuth token files directly.
+   - Paseo 0.19.0 and later show Antigravity quota in the built-in **Usage** panel through Paseo's native source. On Paseo 0.18.x, view Antigravity quota in the composer popover.
 2. **Unified Per-Session Token, Cache-Hit, Context & Performance Pill** (`addComposerPill`):
    - Exposes one consistent composer pill + popover across **Antigravity**, **Codex**, and **Claude** (including DeepSeek Claude-backed sessions).
    - Shows context window usage, session and last-step input/output tokens, fresh vs. cached prompt breakdown, cache-hit percentage, reasoning/thinking tokens, turns & model steps, session cost (when reported), and (for Antigravity) TTFT, decode speed, model time, and unioned tool time.

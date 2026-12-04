@@ -15,14 +15,6 @@ export const QuotaToneSchema = z.enum(["default", "ok", "warning", "danger"]);
 
 export type QuotaTone = z.infer<typeof QuotaToneSchema>;
 
-export const AgyQuotaInputSchema = z.object({
-  kind: z.literal("agy-cli"),
-  binary: z.string().min(1),
-  env: z.record(z.string(), z.string()).optional(),
-});
-
-export type AgyQuotaInput = z.infer<typeof AgyQuotaInputSchema>;
-
 export const TokenBucketSchema = z.object({
   /** Total prompt input tokens (fresh + cacheRead + cacheWrite). */
   input: z.number().int().nonnegative(),

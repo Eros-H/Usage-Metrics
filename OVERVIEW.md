@@ -1,13 +1,14 @@
 # Usage Metrics
 
-Usage Metrics adds Antigravity plan quotas to Paseo's Usage panel and a session metrics pill beside the composer for Antigravity, Codex, and Claude agents (including Claude-backed DeepSeek sessions).
+Usage Metrics adds a session metrics pill beside the composer for Antigravity, Codex, and Claude agents (including Claude-backed DeepSeek sessions).
 
 ## What it adds
 
-### Antigravity usage source
-- Shows Gemini and Claude/GPT 5-hour and weekly quota bars with reset countdowns in Paseo's **Usage** panel and in the Antigravity context window popover.
+### Antigravity plan quota
+- Shows Gemini and Claude/GPT 5-hour and weekly quota bars with reset countdowns in the Antigravity composer popover.
 - Runs `agy -p "/quota" --output-format json` on the daemon host. It never reads OAuth token files.
-- Caches the last result in memory and refreshes it in the background, so the panel opens instantly.
+- Caches the last result in memory and refreshes it in the background.
+- Paseo 0.19.0 and later provide Antigravity quota in the built-in **Usage** panel. On Paseo 0.18.x, view Antigravity quota in the composer popover.
 
 ### Session metrics pill and popover
 - The composer pill shows context usage, session tokens, and cache-hit rate at a glance.

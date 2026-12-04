@@ -120,20 +120,19 @@ EOF
 
   const source = new AntigravityQuotaSource();
   try {
-    const input = { kind: "agy-cli" as const, binary: scriptPath };
     // Concurrent cold calls share one process execution
-    const [r1, r2] = await Promise.all([source.fetch(input), source.fetch(input)]);
+    const [r1, r2] = await Promise.all([source.fetch(scriptPath), source.fetch(scriptPath)]);
     assert.equal(r1.status, "available");
     assert.equal(r2.status, "available");
 
     // Cached call does not re-execute the binary
-    const r3 = await source.fetch(input);
+    const r3 = await source.fetch(scriptPath);
     assert.equal(r3.status, "available");
     const countAfterCache = (await readFile(counterFile, "utf8")).trim().split("\n").length;
     assert.equal(countAfterCache, 1);
 
     // Forced refresh executes the binary again
-    const r4 = await source.fetch(input, { force: true });
+    const r4 = await source.fetch(scriptPath, { force: true });
     assert.equal(r4.status, "available");
     const countAfterForce = (await readFile(counterFile, "utf8")).trim().split("\n").length;
     assert.equal(countAfterForce, 2);
