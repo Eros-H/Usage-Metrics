@@ -1,7 +1,7 @@
 {
   "id": "paseo-usage-metrics",
   "name": "Usage Metrics",
-  "description": "Antigravity plan quota in Paseo's native Usage panel plus a unified per-session context, token, cache-hit, reasoning, speed, and cost popover for Antigravity, Codex, and Claude.",
+  "description": "Composer metrics for Antigravity, Codex, and Claude, including plan quotas, session tokens, context, cache hits, reasoning, speed, and cost.",
   "icon": "assets/icon.png",
   "media": [
     "assets/screenshot.png"

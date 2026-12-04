@@ -1,5 +1,5 @@
 /**
- * Native Paseo UsageSource for Antigravity CLI (`agy`).
+ * Antigravity plan quota for the composer popover.
  *
  * Reads plan quota via `agy -p "/quota" --output-format json` so the plugin
  * never accesses OAuth credentials directly. Keeps an in-memory SWR cache
@@ -11,17 +11,13 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
-  hashAccountKey,
   toneFromUsedPct,
   unavailable,
   windowFromUsedPct,
-  type UsageAccount,
   type UsageDetail,
   type UsageReport,
-  type UsageScope,
   type UsageWindow,
 } from "@getpaseo/plugin/server/usage";
-import { AgyQuotaInputSchema, type AgyQuotaInput } from "../shared/contracts.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -257,12 +253,8 @@ async function isExecutable(filePath: string): Promise<boolean> {
   }
 }
 
-async function resolveAgyBinary(launchCommand?: string): Promise<string | null> {
-  const candidates: string[] = [];
-  if (launchCommand && launchCommand.trim()) {
-    candidates.push(launchCommand.trim());
-  }
-  candidates.push(join(homedir(), ".local", "bin", "agy"));
+async function resolveAgyBinary(): Promise<string | null> {
+  const candidates = [join(homedir(), ".local", "bin", "agy")];
   for (const dir of (process.env.PATH ?? "").split(":")) {
     if (dir) candidates.push(join(dir, "agy"));
   }
@@ -279,53 +271,9 @@ async function resolveAgyBinary(launchCommand?: string): Promise<string | null> 
 export class AntigravityQuotaSource {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inflight = new Map<string, Promise<UsageReport>>();
-  private readonly launchEnvByBinary = new Map<string, Record<string, string>>();
   private defaultBinary: string | null = null;
 
-  async discover(scope: UsageScope): Promise<UsageAccount[]> {
-    if (scope.kind === "session" && scope.provider !== "antigravity") {
-      return [];
-    }
-
-    const binary = await resolveAgyBinary(scope.launch?.command);
-    if (!binary) return [];
-    this.defaultBinary ??= binary;
-
-    // Remember daemon-side launch env (e.g. SSH_CONNECTION=paseo) without exposing it in inputs.
-    const mergedEnv: Record<string, string> = {};
-    if (scope.launch?.env) {
-      for (const [k, v] of Object.entries(scope.launch.env)) {
-        mergedEnv[k] = v;
-      }
-    }
-    if (scope.kind === "session" && scope.env) {
-      for (const [k, v] of Object.entries(scope.env)) {
-        mergedEnv[k] = v;
-      }
-    }
-    if (Object.keys(mergedEnv).length > 0) {
-      this.launchEnvByBinary.set(binary, mergedEnv);
-    }
-
-    const input: AgyQuotaInput = { kind: "agy-cli", binary };
-    return [
-      {
-        key: hashAccountKey(`antigravity-cli:${binary}`),
-        label: "Antigravity",
-        harness: "Antigravity CLI",
-        provider: "antigravity",
-        input,
-      },
-    ];
-  }
-
-  async fetch(rawInput: unknown, options?: { force?: boolean }): Promise<UsageReport> {
-    const parsed = AgyQuotaInputSchema.safeParse(rawInput);
-    if (!parsed.success) {
-      return { status: "error", error: "Invalid Antigravity usage source input." };
-    }
-
-    const { binary } = parsed.data;
+  async fetch(binary: string, options?: { force?: boolean }): Promise<UsageReport> {
     if (!options?.force) {
       const now = Date.now();
       const cached = this.cache.get(binary);
@@ -345,14 +293,13 @@ export class AntigravityQuotaSource {
   }
 
   /**
-   * Quota for the default `agy` binary, served from the same SWR cache Paseo's
-   * Usage panel uses. Returns null when the Antigravity CLI is not installed.
+   * Quota for the default `agy` binary. Returns null when the CLI is not installed.
    */
   async readDefault(options?: { force?: boolean }): Promise<UsageReport | null> {
     const binary = this.defaultBinary ?? (await resolveAgyBinary());
     if (!binary) return null;
     this.defaultBinary ??= binary;
-    return this.fetch({ kind: "agy-cli", binary } satisfies AgyQuotaInput, options);
+    return this.fetch(binary, options);
   }
 
   /** Starts the slow `agy` cold start in the background so the first popover open hits a warm cache. */
@@ -366,11 +313,9 @@ export class AntigravityQuotaSource {
 
     const promise: Promise<UsageReport> = (async (): Promise<UsageReport> => {
       try {
-        const extraEnv = this.launchEnvByBinary.get(binary) ?? {};
         const env: NodeJS.ProcessEnv = {
           ...process.env,
-          SSH_CONNECTION: extraEnv.SSH_CONNECTION ?? process.env.SSH_CONNECTION ?? "paseo",
-          ...extraEnv,
+          SSH_CONNECTION: process.env.SSH_CONNECTION ?? "paseo",
         };
         const { stdout } = await execFileAsync(binary, ["-p", "/quota", "--output-format", "json"], {
           cwd: tmpdir(),
@@ -411,7 +356,6 @@ export class AntigravityQuotaSource {
   dispose(): void {
     this.cache.clear();
     this.inflight.clear();
-    this.launchEnvByBinary.clear();
     this.defaultBinary = null;
   }
 }
