@@ -30,6 +30,8 @@ npm run typecheck
 npm test
 ```
 
+On Linux with Paseo 0.19 or later on your PATH, run `npm run test:compatibility` to check that the plugin loads with the built-in Antigravity provider enabled. The check starts and stops a separate loopback daemon with a temporary home.
+
 ## License
 
 MIT
