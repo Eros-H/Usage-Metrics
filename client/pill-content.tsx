@@ -565,8 +565,8 @@ function AgentUsageMetricsPopover(
 
 const styles = StyleSheet.create({
   container: {
-    width: 300,
-    padding: 0,
+    width: 320,
+    padding: 14,
     gap: 10,
   },
   header: {
